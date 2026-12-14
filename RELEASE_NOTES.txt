@@ -1,0 +1,16 @@
+VendettaEditor 3.0.0
+
+- Added a multi-track assembly timeline with V1/V2 video tracks and A1/A2 audio
+  tracks, clip reordering/removal, project save/open, overlay compositing, audio
+  mixing, and MP4 rendering verification.
+- Added Fade, Wipe Left and Dissolve transitions between sequential V1 clips.
+- Added global video brightness, contrast and saturation grading controls, saved in timeline projects.
+- Expanded Photo Studio with gamma, temperature, tone-curve looks, vignette,
+  denoise, PNG overlay layers with alpha masks, and clone/retouch operations.
+- Added optional RAW camera file development through rawpy.
+- Added RAW image support to library classification, preview, analyzer, contact
+  sheets, dimensions and JPEG compression/export paths.
+- Added rawpy packaging to Windows GitHub Actions and local build script.
+- Preserved the desktop-only product direction and removed Automation Studio.
+- Updated documentation to clearly identify current timeline and photo-tool
+  limitations rather than presenting them as a full Premiere/Photoshop clone.

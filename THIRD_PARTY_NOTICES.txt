@@ -1,0 +1,16 @@
+THIRD-PARTY COMPONENTS
+
+VendettaEditor uses or can bundle the following third-party software:
+
+- FFmpeg and FFprobe: downloaded from https://www.gyan.dev/ffmpeg/builds/ at
+  build time. Review https://ffmpeg.org/legal.html and the Gyan build page for
+  the exact build configuration and applicable license obligations.
+- Pillow: https://python-pillow.org/ (Pillow license; see upstream project).
+- OpenCV: https://opencv.org/ (Apache License 2.0 for current OpenCV releases;
+  check the exact installed distribution and bundled components).
+- PyInstaller: https://pyinstaller.org/ (GPL with exception; see upstream).
+
+This notice is informational and is not a substitute for reviewing the actual
+licenses and notices shipped with each binary/dependency version. Before
+redistributing builds, include the relevant upstream license texts and comply
+with all applicable obligations.

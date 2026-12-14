@@ -1,16 +1,27 @@
-VendettaEditor 3.0.0
+VendettaEditor 3.2.0
 
-- Added a multi-track assembly timeline with V1/V2 video tracks and A1/A2 audio
-  tracks, clip reordering/removal, project save/open, overlay compositing, audio
-  mixing, and MP4 rendering verification.
-- Added Fade, Wipe Left and Dissolve transitions between sequential V1 clips.
-- Added global video brightness, contrast and saturation grading controls, saved in timeline projects.
-- Expanded Photo Studio with gamma, temperature, tone-curve looks, vignette,
-  denoise, PNG overlay layers with alpha masks, and clone/retouch operations.
-- Added optional RAW camera file development through rawpy.
-- Added RAW image support to library classification, preview, analyzer, contact
-  sheets, dimensions and JPEG compression/export paths.
-- Added rawpy packaging to Windows GitHub Actions and local build script.
-- Preserved the desktop-only product direction and removed Automation Studio.
-- Updated documentation to clearly identify current timeline and photo-tool
-  limitations rather than presenting them as a full Premiere/Photoshop clone.
+SYSTEM HEALTH & SUPPORT
+- Added a Settings system check for operating system, Python architecture,
+  Pillow, optional OpenCV/rawpy, FFmpeg and FFprobe.
+- Checks application-data folder write access and available disk space.
+- Added a support ZIP export with a plain-text diagnostic report.
+- The support report intentionally excludes media files, thumbnails, library
+  records, file names and file contents.
+
+WINDOWS PACKAGING PREPARATION
+- Added an Inno Setup 6 per-user installer script.
+- Installer creates a Start menu shortcut and offers an optional desktop icon.
+- Installer does not require administrator rights and does not remove the
+  user's local application-data folder when uninstalled.
+- Portable package now includes the README, release notes and third-party
+  component notice.
+- Updated third-party component inventory for the BtbN FFmpeg build source
+  and added an explicit pre-release verification checklist.
+
+IMPORTANT
+- This is release preparation, not commercial release certification.
+- The installer has not yet been tested on a clean Windows 10/11 machine.
+- Exact third-party license texts, FFmpeg configuration and redistribution
+  obligations still require review before redistribution.
+- Windows install/uninstall, large-file stress, codec compatibility, signing,
+  upgrade and customer support processes remain to be validated.

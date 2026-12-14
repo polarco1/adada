@@ -41,6 +41,17 @@ if errorlevel 1 goto :failed
 if not exist "dist\VendettaEditor" goto :failed
 copy /Y "ffmpeg\bin\*.exe" "dist\VendettaEditor\" >nul
 if exist "ffmpeg\bin\*.dll" copy /Y "ffmpeg\bin\*.dll" "dist\VendettaEditor\" >nul
+copy /Y README.txt "dist\VendettaEditor\README.txt" >nul
+copy /Y RELEASE_NOTES.txt "dist\VendettaEditor\RELEASE_NOTES.txt" >nul
+copy /Y THIRD_PARTY_NOTICES.txt "dist\VendettaEditor\THIRD_PARTY_NOTICES.txt" >nul
+
+if exist "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" (
+  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" VendettaEditor-Setup.iss
+  if errorlevel 1 goto :failed
+  echo Installer: dist-installer\VendettaEditor-Setup-3.2.0.exe
+) else (
+  echo Inno Setup 6 not found. Portable build is ready; see README for optional installer creation.
+)
 
 echo.
 echo BUILD SUCCESSFUL.

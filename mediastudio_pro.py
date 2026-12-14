@@ -2,7 +2,7 @@
 Windows-first desktop media library, photo tools, video utilities and compression workstation.
 """
 from __future__ import annotations
-import os, sys, json, time, shutil, hashlib, threading, queue, subprocess, csv, math, sqlite3
+import os, sys, json, time, shutil, hashlib, threading, queue, subprocess, csv, math, sqlite3, platform, tempfile, zipfile, importlib.util
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
@@ -24,7 +24,7 @@ except ImportError:
     rawpy = None
 
 APP_NAME = "VendettaEditor"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.2.0"
 RAW_EXTS = {'.dng','.cr2','.cr3','.nef','.arw','.raf','.rw2','.orf','.pef'}
 PHOTO_EXTS = {'.jpg','.jpeg','.png','.webp','.bmp','.tif','.tiff','.gif'} | RAW_EXTS
 VIDEO_EXTS = {'.mp4','.mov','.mkv','.avi','.webm','.m4v','.flv','.wmv'}
@@ -81,6 +81,49 @@ def ffprobe_path():
     return bundled_tool("ffprobe.exe" if sys.platform == "win32" else "ffprobe")
 
 
+def collect_system_diagnostics(app_data_dir=None):
+    """Collect privacy-conscious local health checks without reading user media."""
+    checks = []
+    def add(name, status, detail):
+        checks.append({"name": name, "status": status, "detail": str(detail)})
+
+    add("Application", "PASS", f"VendettaEditor {APP_VERSION}")
+    add("Operating system", "INFO", f"{platform.system()} {platform.release()} ({platform.machine()})")
+    add("Python runtime", "PASS" if sys.version_info >= (3, 10) else "WARN", platform.python_version())
+    add("Process architecture", "PASS" if sys.maxsize > 2**32 else "WARN", "64-bit" if sys.maxsize > 2**32 else "32-bit")
+
+    for package, module_name, required in (("Pillow", "PIL", True), ("OpenCV", "cv2", False), ("rawpy", "rawpy", False)):
+        available = importlib.util.find_spec(module_name) is not None
+        add(package, "PASS" if available or not required else "FAIL", "Available" if available else ("Required package is missing" if required else "Optional feature unavailable"))
+
+    for label, resolver in (("FFmpeg", ffmpeg_path), ("FFprobe", ffprobe_path)):
+        path = resolver()
+        if not path:
+            add(label, "FAIL", "Not found. Video processing features may not work.")
+            continue
+        try:
+            result = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=8, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            first_line = (result.stdout or result.stderr).splitlines()[0][:180]
+            add(label, "PASS" if result.returncode == 0 else "WARN", first_line or f"Exit code {result.returncode}")
+        except Exception as exc:
+            add(label, "WARN", f"Could not run version check: {type(exc).__name__}")
+
+    if app_data_dir:
+        try:
+            folder = Path(app_data_dir)
+            folder.mkdir(parents=True, exist_ok=True)
+            probe = folder / (".vendettaeditor_write_test_" + str(os.getpid()))
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            add("Application data folder", "PASS", "Readable and writable")
+            free = shutil.disk_usage(folder).free
+            add("Free disk space", "PASS" if free >= 512 * 1024 * 1024 else "WARN", f"{human_size(free)} available")
+        except Exception as exc:
+            add("Application data folder", "FAIL", f"Not writable: {type(exc).__name__}")
+
+    return checks
+
+
 def load_photo_pixels(path):
     """Load standard images or develop supported RAW camera files into RGB pixels."""
     ext=Path(path).suffix.lower()
@@ -94,7 +137,7 @@ def load_photo_pixels(path):
 
 class MediaStudio:
     def __init__(self, root):
-        self.root=root; root.title(APP_NAME+' — Media Workstation'); root.geometry('1450x900'); root.minsize(1050,680); root.configure(bg=BG)
+        self.root=root; root.title(APP_NAME+' — Media Workstation'); root.geometry('1500x940'); root.minsize(1180,740); root.configure(bg=BG)
         try:
             icon_path = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)) / 'app.ico'
             if icon_path.is_file(): root.iconbitmap(str(icon_path))
@@ -111,25 +154,145 @@ class MediaStudio:
         self._style(); self._build(); self._load_preferences(); self._apply_theme(self.theme_name); self._restore_pending_jobs(); self._start_worker(); self.root.after(700,self._poll_queue); self.root.protocol('WM_DELETE_WINDOW',self.close)
 
     def _style(self):
-        s=ttk.Style(); s.theme_use('clam'); s.configure('Treeview',background=PANEL,foreground=TEXT,fieldbackground=PANEL,rowheight=27,borderwidth=0); s.map('Treeview',background=[('selected','#174b75')]); s.configure('Treeview.Heading',background=PANEL2,foreground=TEXT,font=('Segoe UI',9,'bold')); s.configure('TNotebook',background=BG,borderwidth=0); s.configure('TNotebook.Tab',background=PANEL2,foreground=TEXT,padding=(15,8)); s.map('TNotebook.Tab',background=[('selected','#174b75')],foreground=[('selected','white')]); s.configure('TCombobox',fieldbackground=PANEL2,background=PANEL2,foreground=TEXT)
-
+        s=ttk.Style()
+        s.theme_use('clam')
+        s.configure('Treeview', background=PANEL, foreground=TEXT, fieldbackground=PANEL,
+                    rowheight=32, borderwidth=0, font=('Segoe UI', 10))
+        s.map('Treeview', background=[('selected', '#174b75')], foreground=[('selected', '#ffffff')])
+        s.configure('Treeview.Heading', background=PANEL2, foreground=TEXT,
+                    font=('Segoe UI', 9, 'bold'), padding=(10, 9), relief='flat')
+        s.configure('TCombobox', fieldbackground=PANEL2, background=PANEL2,
+                    foreground=TEXT, arrowcolor=TEXT, padding=6)
+        s.map('TCombobox', fieldbackground=[('readonly', PANEL2)],
+              foreground=[('readonly', TEXT)])
+        s.layout('Hidden.TNotebook.Tab', [])
+        s.configure('Hidden.TNotebook', background=BG, borderwidth=0, tabmargins=0)
     def _btn(self,parent,label,cmd,primary=False):
-        return tk.Button(parent,text=label,command=cmd,bg=ACCENT if primary else '#303946',fg='white',activebackground='#257fc4',activeforeground='white',relief='flat',padx=10,pady=6,cursor='hand2',font=('Segoe UI',9,'bold'))
-    def _label(self,parent,text,**kw): return tk.Label(parent,text=text,bg=kw.pop('bg',PANEL),fg=kw.pop('fg',TEXT),font=kw.pop('font',('Segoe UI',9)),**kw)
-    def _build(self):
-        top=tk.Frame(self.root,bg='#171c23',padx=12,pady=9); top.pack(fill='x')
-        self._label(top,'VENDETTAEDITOR',bg='#171c23',fg='white',font=('Segoe UI',16,'bold')).pack(side='left',padx=(0,8)); self._label(top,APP_VERSION,bg='#171c23',fg='#7f8b99',font=('Segoe UI',8,'bold')).pack(side='left',padx=(0,14))
-        self._btn(top,'📂 Open Folder',self.open_folder,True).pack(side='left',padx=3); self._btn(top,'Output Folder',self.choose_output).pack(side='left',padx=3); self._btn(top,'Scan / Refresh',self.scan).pack(side='left',padx=3)
-        self._label(top,'Safe mode: originals stay untouched',bg='#171c23',fg='#7bdcb5').pack(side='right')
-        self.nb=ttk.Notebook(self.root); self.nb.pack(fill='both',expand=True,padx=10,pady=10)
-        self.dashboard=tk.Frame(self.nb,bg=BG); self.library=tk.Frame(self.nb,bg=BG); self.editor=tk.Frame(self.nb,bg=BG); self.video_studio=tk.Frame(self.nb,bg=BG); self.tools=tk.Frame(self.nb,bg=BG); self.queue_tab=tk.Frame(self.nb,bg=BG); self.settings=tk.Frame(self.nb,bg=BG)
-        for frame,title in [(self.dashboard,'Dashboard'),(self.library,'Library'),(self.editor,'Photo Studio'),(self.video_studio,'Video Studio'),(self.tools,'Media Tools'),(self.queue_tab,'Queue & History'),(self.settings,'Settings')]: self.nb.add(frame,text=title)
-        self._build_dashboard(); self._build_library(); self._build_editor(); self._build_video_studio(); self._build_tools(); self._build_queue(); self._build_settings()
-        foot=tk.Frame(self.root,bg='#171c23',padx=10,pady=6); foot.pack(fill='x'); self._label(foot,'●',bg='#171c23',fg='#54d6a1').pack(side='left'); tk.Label(foot,textvariable=self.status,bg='#171c23',fg='#c5d0dc',anchor='w').pack(side='left',fill='x',expand=True,padx=6); self.stats=self._label(foot,'0 files | Queue 0',bg='#171c23',fg='#9ba8b7'); self.stats.pack(side='right')
+        base = ACCENT if primary else '#303946'
+        hover = '#4bb0ff' if primary else '#3b4655'
+        button = tk.Button(parent, text=label, command=cmd, bg=base, fg='white',
+                           activebackground=hover, activeforeground='white',
+                           relief='flat', padx=13, pady=8, cursor='hand2',
+                           font=('Segoe UI', 9, 'bold'), bd=0,
+                           highlightthickness=0, takefocus=True)
+        button._base_bg = base
+        button._hover_bg = hover
+        button.bind('<Enter>', lambda e, b=button: self._animate_button(b, True))
+        button.bind('<Leave>', lambda e, b=button: self._animate_button(b, False))
+        return button
 
+    def _animate_button(self, button, entering):
+        # Short stepped color transition; no external animation dependency.
+        if not button.winfo_exists():
+            return
+        start = button.cget('bg')
+        end = button._hover_bg if entering else button._base_bg
+        try:
+            a = tuple(int(start[i:i+2], 16) for i in (1, 3, 5))
+            b = tuple(int(end[i:i+2], 16) for i in (1, 3, 5))
+            for step in range(1, 5):
+                color = '#%02x%02x%02x' % tuple(round(a[j] + (b[j]-a[j])*step/4) for j in range(3))
+                self.root.after((step-1)*12, lambda c=color, w=button: w.configure(bg=c) if w.winfo_exists() else None)
+        except (tk.TclError, ValueError):
+            try: button.configure(bg=end)
+            except tk.TclError: pass
+
+    def _nav_to(self, frame, button):
+        self.nb.select(frame)
+        for item in self.nav_buttons:
+            item.configure(bg='#202833', fg='#aeb9c7')
+        button.configure(bg='#263e57', fg='#ffffff')
+        self.active_nav = button
+
+    def _label(self,parent,text,**kw):
+        return tk.Label(parent,text=text,bg=kw.pop('bg',PANEL),fg=kw.pop('fg',TEXT),
+                        font=kw.pop('font',('Segoe UI',10)),**kw)
+    def _build(self):
+        # Compact product header
+        header = tk.Frame(self.root, bg='#171c23', padx=22, pady=12)
+        header.pack(fill='x')
+        brand = tk.Frame(header, bg='#171c23')
+        brand.pack(side='left')
+        self._label(brand, 'VENDETTAEDITOR', bg='#171c23', fg='#ffffff',
+                    font=('Segoe UI', 16, 'bold')).pack(anchor='w')
+        self._label(brand, 'MEDIA WORKSTATION', bg='#171c23', fg='#8794a4',
+                    font=('Segoe UI', 8, 'bold')).pack(anchor='w', pady=(1, 0))
+        actions = tk.Frame(header, bg='#171c23')
+        actions.pack(side='right')
+        self._btn(actions, 'Open folder', self.open_folder, True).pack(side='left', padx=4)
+        self._btn(actions, 'Output location', self.choose_output).pack(side='left', padx=4)
+        self._btn(actions, 'Refresh library', self.scan).pack(side='left', padx=4)
+
+        shell = tk.Frame(self.root, bg=BG)
+        shell.pack(fill='both', expand=True)
+        sidebar = tk.Frame(shell, bg='#171c23', width=204, padx=12, pady=16)
+        sidebar.pack(side='left', fill='y')
+        sidebar.pack_propagate(False)
+        self._label(sidebar, 'WORKSPACE', bg='#171c23', fg='#778597',
+                    font=('Segoe UI', 8, 'bold')).pack(anchor='w', padx=8, pady=(2, 12))
+
+        self.nb = ttk.Notebook(shell, style='Hidden.TNotebook')
+        self.nb.pack(side='left', fill='both', expand=True, padx=(0, 12), pady=12)
+        self.dashboard = tk.Frame(self.nb, bg=BG)
+        self.library = tk.Frame(self.nb, bg=BG)
+        self.editor = tk.Frame(self.nb, bg=BG)
+        self.video_studio = tk.Frame(self.nb, bg=BG)
+        self.tools = tk.Frame(self.nb, bg=BG)
+        self.queue_tab = tk.Frame(self.nb, bg=BG)
+        self.settings = tk.Frame(self.nb, bg=BG)
+        sections = [
+            (self.dashboard, 'Dashboard', '▦'),
+            (self.library, 'Media Library', '▤'),
+            (self.video_studio, 'Video Studio', '▶'),
+            (self.editor, 'Photo Studio', '◈'),
+            (self.tools, 'Media Tools', '⌘'),
+            (self.queue_tab, 'Tasks & Exports', '☷'),
+            (self.settings, 'Settings', '⚙'),
+        ]
+        self.nav_buttons = []
+        for frame, label, glyph in sections:
+            self.nb.add(frame, text=label)
+            b = tk.Button(sidebar, text=f'  {glyph}    {label}', anchor='w',
+                          command=lambda f=frame: self._nav_to(f, self.nav_lookup[f]),
+                          bg='#202833', fg='#aeb9c7', activebackground='#263e57',
+                          activeforeground='white', relief='flat', bd=0,
+                          padx=10, pady=12, cursor='hand2',
+                          font=('Segoe UI', 10, 'bold'))
+            b.pack(fill='x', pady=3)
+            b.bind('<Enter>', lambda e, w=b: w.configure(bg='#293746') if w != self.active_nav else None)
+            b.bind('<Leave>', lambda e, w=b: w.configure(bg='#202833') if w != self.active_nav else None)
+            self.nav_buttons.append(b)
+            if not hasattr(self, 'nav_lookup'): self.nav_lookup = {}
+            self.nav_lookup[frame] = b
+        self.active_nav = self.nav_buttons[0]
+        self.active_nav.configure(bg='#263e57', fg='white')
+
+        sidebar_bottom = tk.Frame(sidebar, bg='#171c23')
+        sidebar_bottom.pack(side='bottom', fill='x', pady=(12, 0))
+        self._label(sidebar_bottom, 'ORIGINALS PROTECTED', bg='#171c23',
+                    fg='#70d6ae', font=('Segoe UI', 8, 'bold')).pack(anchor='w', padx=8)
+        self._label(sidebar_bottom, f'Version {APP_VERSION}', bg='#171c23',
+                    fg='#778597', font=('Segoe UI', 8)).pack(anchor='w', padx=8, pady=(4, 0))
+
+        self._build_dashboard()
+        self._build_library()
+        self._build_editor()
+        self._build_video_studio()
+        self._build_tools()
+        self._build_queue()
+        self._build_settings()
+
+        footer = tk.Frame(self.root, bg='#171c23', padx=16, pady=8)
+        footer.pack(fill='x')
+        self._label(footer, '●', bg='#171c23', fg='#54d6a1').pack(side='left')
+        tk.Label(footer, textvariable=self.status, bg='#171c23', fg='#c5d0dc',
+                 anchor='w', font=('Segoe UI', 9)).pack(side='left', fill='x', expand=True, padx=8)
+        self.stats = self._label(footer, '0 files  ·  Queue 0', bg='#171c23',
+                                 fg='#9ba8b7', font=('Segoe UI', 9))
+        self.stats.pack(side='right')
     def _build_dashboard(self):
         outer=tk.Frame(self.dashboard,bg=BG,padx=20,pady=18); outer.pack(fill='both',expand=True)
-        self._label(outer,'YOUR MEDIA AT A GLANCE',bg=BG,font=('Segoe UI',16,'bold')).pack(anchor='w')
+        self._label(outer,'Your media at a glance',bg=BG,font=('Segoe UI',18,'bold')).pack(anchor='w')
         self._label(outer,'Scan your folders, understand which files need attention, and choose exactly what you want to do.',bg=BG,fg=MUTED).pack(anchor='w',pady=(4,16))
         cards=tk.Frame(outer,bg=BG); cards.pack(fill='x')
         self.dashboard_values={}
@@ -150,7 +313,10 @@ class MediaStudio:
         self.update_dashboard()
 
     def _build_library(self):
-        bar=tk.Frame(self.library,bg=BG,padx=8,pady=8); bar.pack(fill='x')
+        intro=tk.Frame(self.library,bg=BG,padx=18,pady=14); intro.pack(fill='x')
+        self._label(intro,'Media Library',bg=BG,font=('Segoe UI',17,'bold')).pack(anchor='w')
+        self._label(intro,'Browse your files, preview details, organize categories and send videos to compression.',bg=BG,fg=MUTED).pack(anchor='w',pady=(3,0))
+        bar=tk.Frame(self.library,bg=BG,padx=16,pady=8); bar.pack(fill='x')
         tk.Entry(bar,textvariable=self.search_var,bg=PANEL2,fg=TEXT,insertbackground='white',relief='flat',width=28).pack(side='left',ipady=7,padx=3); self.search_var.trace_add('write',lambda *_:self.refresh_list())
         cb=ttk.Combobox(bar,textvariable=self.filter_var,values=['All media','Photos','Videos','Uncategorized','Large files (>100 MB)'],state='readonly',width=20); cb.pack(side='left',padx=5); cb.bind('<<ComboboxSelected>>',lambda e:self.refresh_list())
         self._btn(bar,'＋ Category',self.add_category).pack(side='left',padx=3); self._btn(bar,'Tag selected',self.tag_selected).pack(side='left',padx=3); self._btn(bar,'Open in Explorer',self.reveal_selected).pack(side='left',padx=3); self._btn(bar,'Queue compression',self.queue_selected,True).pack(side='right',padx=3)
@@ -162,8 +328,12 @@ class MediaStudio:
         self.preview=self._label(right,'Select a media file',bg='#080a0d',fg=MUTED); self.preview.pack(fill='both',expand=True,padx=8,pady=8); self.meta=self._label(right,'Metadata will appear here',bg=PANEL,fg=MUTED,justify='left',anchor='nw'); self.meta.pack(fill='x',padx=10,pady=8)
 
     def _build_editor(self):
-        left=tk.Frame(self.editor,bg=PANEL,padx=12,pady=12); left.pack(side='left',fill='y',padx=8,pady=8)
-        right=tk.Frame(self.editor,bg='#080a0d'); right.pack(side='left',fill='both',expand=True,padx=8,pady=8)
+        intro=tk.Frame(self.editor,bg=BG,padx=18,pady=12); intro.pack(fill='x')
+        self._label(intro,'Photo Studio',bg=BG,font=('Segoe UI',17,'bold')).pack(anchor='w')
+        self._label(intro,'Make clean adjustments, compare your changes and export a new copy. Your original photo is never changed.',bg=BG,fg=MUTED).pack(anchor='w',pady=(3,0))
+        workspace=tk.Frame(self.editor,bg=BG); workspace.pack(fill='both',expand=True,padx=10,pady=(0,10))
+        left=tk.Frame(workspace,bg=PANEL,padx=14,pady=14); left.pack(side='left',fill='y',padx=(0,10))
+        right=tk.Frame(workspace,bg='#080a0d'); right.pack(side='left',fill='both',expand=True)
         self.editor_preview=self._label(right,'Choose a photo from Library',bg='#080a0d',fg=MUTED); self.editor_preview.pack(fill='both',expand=True)
         self._label(left,'PHOTO ADJUSTMENTS',font=('Segoe UI',11,'bold')).pack(anchor='w',pady=(0,12))
         for title,var,frm,to,res in [('Brightness',self.brightness,.2,2.5,.05),('Contrast',self.contrast,.2,2.5,.05),('Saturation',self.color,0,2.5,.05),('Sharpness',self.sharpness,0,3,.1),('Blur radius',self.blur,0,30,1)]:
@@ -181,8 +351,8 @@ class MediaStudio:
 
     def _build_video_studio(self):
         panel=tk.Frame(self.video_studio,bg=PANEL,padx=16,pady=14); panel.pack(fill='both',expand=True,padx=12,pady=12)
-        self._label(panel,'VIDEO STUDIO & MULTI-TRACK TIMELINE',bg=PANEL,font=('Segoe UI',14,'bold')).pack(anchor='w')
-        self._label(panel,'Create a multi-track sequence, stack video layers, mix separate audio tracks and export through FFmpeg. Clips on each track play in sequence; video tracks are composited in track order.',bg=PANEL,fg=MUTED,wraplength=1100,justify='left').pack(anchor='w',pady=(5,10))
+        self._label(panel,'Video Studio',bg=PANEL,font=('Segoe UI',17,'bold')).pack(anchor='w')
+        self._label(panel,'Arrange video clips, add overlays, mix audio and export your finished sequence. Add clips to a track, then use the controls below to adjust and render your project.',bg=PANEL,fg=MUTED,wraplength=1100,justify='left').pack(anchor='w',pady=(5,10))
         self.video_source_var=tk.StringVar(value='No video selected')
         top=tk.Frame(panel,bg=PANEL); top.pack(fill='x',pady=4)
         self._btn(top,'Use selected Library video',self.load_video_for_trim).pack(side='left',padx=3)
@@ -195,7 +365,7 @@ class MediaStudio:
         self.timeline_tree=ttk.Treeview(panel,columns=('track','clip','duration'),show='headings',height=9)
         for c,t,w in [('track','Track',100),('clip','Clip',760),('duration','Duration',120)]: self.timeline_tree.heading(c,text=t); self.timeline_tree.column(c,width=w)
         self.timeline_tree.pack(fill='both',expand=True,pady=6)
-        self._label(panel,'Tracks: V1 = base video, V2 = overlay video, A1/A2 = audio tracks. Video tracks composite in order; audio tracks are mixed.',bg=PANEL,fg=MUTED).pack(anchor='w')
+        self._label(panel,'Track guide: V1 = main video · V2 = overlay · A1/A2 = audio. Clips play in order within each track.',bg=PANEL,fg=MUTED).pack(anchor='w')
         trans=tk.Frame(panel,bg=PANEL); trans.pack(anchor='w',pady=4); self._label(trans,'V1 clip transition',bg=PANEL).pack(side='left'); self.timeline_transition=tk.StringVar(value='Fade'); ttk.Combobox(trans,textvariable=self.timeline_transition,values=['None','Fade','Wipe Left','Dissolve'],state='readonly',width=14).pack(side='left',padx=8); self._label(trans,'Transition duration: 0.5 seconds',bg=PANEL,fg=MUTED).pack(side='left')
         grade=tk.Frame(panel,bg=PANEL); grade.pack(anchor='w',pady=4)
         for label,var,lo,hi,res in [('Video brightness',self.timeline_brightness,-0.5,0.5,0.05),('Contrast',self.timeline_contrast,0.5,2.0,0.05),('Saturation',self.timeline_saturation,0.0,2.0,0.05)]:
@@ -227,7 +397,7 @@ class MediaStudio:
 
     def _build_settings(self):
         panel=tk.Frame(self.settings,bg=PANEL,padx=20,pady=20); panel.pack(anchor='nw',fill='x',padx=10,pady=10)
-        self._label(panel,'EXPORT & SAFETY',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=(0,10))
+        self._label(panel,'Export and file safety',font=('Segoe UI',14,'bold')).pack(anchor='w',pady=(0,10))
         row=tk.Frame(panel,bg=PANEL); row.pack(fill='x',pady=4); self._label(row,'Photo JPEG quality',bg=PANEL).pack(side='left'); tk.Scale(row,variable=self.quality,from_=40,to=100,orient='horizontal',length=260,bg=PANEL,fg=TEXT,troughcolor='#394555',highlightthickness=0).pack(side='left',padx=10)
         row=tk.Frame(panel,bg=PANEL); row.pack(fill='x',pady=4); self._label(row,'Video CRF (lower = higher quality)',bg=PANEL).pack(side='left'); tk.Scale(row,variable=self.video_crf,from_=16,to=35,orient='horizontal',length=260,bg=PANEL,fg=TEXT,troughcolor='#394555',highlightthickness=0).pack(side='left',padx=10)
         row=tk.Frame(panel,bg=PANEL); row.pack(fill='x',pady=4); self._label(row,'Maximum video dimension',bg=PANEL).pack(side='left'); ttk.Combobox(row,textvariable=self.max_dimension,values=[720,1080,1440,1920,2560,3840],state='readonly',width=10).pack(side='left',padx=10)
@@ -242,6 +412,53 @@ class MediaStudio:
         self._btn(theme_row,'Apply theme',self.change_theme,True).pack(side='left')
         self._label(panel,'Safe defaults: originals stay untouched. If a separate output folder is selected, relative subfolders are mirrored there.',fg=MUTED).pack(anchor='w')
         self._label(panel,'Requirements: Python 3.10+, Pillow, OpenCV (optional), FFmpeg + FFprobe for video. See README.txt.',fg=MUTED).pack(anchor='w',pady=15)
+
+        support=tk.Frame(self.settings,bg=PANEL,padx=20,pady=18)
+        support.pack(anchor='nw',fill='x',padx=10,pady=(0,10))
+        self._label(support,'System health & support',font=('Segoe UI',14,'bold')).pack(anchor='w')
+        self._label(support,'Check the tools VendettaEditor needs and create a support report if something is not working.',fg=MUTED).pack(anchor='w',pady=(4,12))
+        actions=tk.Frame(support,bg=PANEL); actions.pack(anchor='w')
+        self._btn(actions,'Run system check',self.run_system_check,True).pack(side='left',padx=(0,8))
+        self._btn(actions,'Export support report',self.export_support_report).pack(side='left')
+        self._label(support,'Support reports include app/runtime checks only. They do not include your media files, thumbnails, library contents or file names.',fg=MUTED,wraplength=1000,justify='left').pack(anchor='w',pady=(12,0))
+
+    def _diagnostic_report_text(self):
+        checks = collect_system_diagnostics(os.path.dirname(self.db_path))
+        try:
+            with self._db_connect() as db:
+                integrity = db.execute('PRAGMA integrity_check').fetchone()[0]
+            checks.append({'name': 'Library database integrity', 'status': 'PASS' if integrity == 'ok' else 'FAIL', 'detail': integrity})
+        except Exception as exc:
+            checks.append({'name': 'Library database integrity', 'status': 'FAIL', 'detail': type(exc).__name__})
+        lines = [f'{APP_NAME} {APP_VERSION} — System Health Report',
+                 f'Generated: {datetime.now().astimezone().isoformat(timespec="seconds")}',
+                 '', 'CHECK RESULTS']
+        for item in checks:
+            lines.append(f"[{item['status']}] {item['name']}: {item['detail']}")
+        lines.extend(['', 'PRIVACY', 'This report does not include media files, thumbnails, library rows, file names, or file contents.'])
+        return '\n'.join(lines), checks
+
+    def run_system_check(self):
+        report, checks = self._diagnostic_report_text()
+        failed = sum(item['status'] == 'FAIL' for item in checks)
+        warned = sum(item['status'] == 'WARN' for item in checks)
+        self._show_text_report('VendettaEditor system check', report)
+        self.status.set(f'System check complete: {failed} issue(s), {warned} warning(s).')
+
+    def export_support_report(self):
+        dest = filedialog.asksaveasfilename(title='Save support report', defaultextension='.zip',
+            filetypes=[('ZIP support report', '*.zip')], initialfile='VendettaEditor-support-report.zip')
+        if not dest:
+            return
+        try:
+            report, _ = self._diagnostic_report_text()
+            with zipfile.ZipFile(dest, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('system-diagnostics.txt', report)
+                archive.writestr('README.txt', 'VendettaEditor support report\n\nThis archive contains local application/runtime diagnostics only. It does not contain your media files, thumbnails, library records, file names or file contents. Review system-diagnostics.txt before sharing it.')
+            self.status.set('Support report exported: ' + dest)
+            messagebox.showinfo('Support report created', 'Your diagnostic report was saved. Review it before sending it to anyone.')
+        except Exception as exc:
+            messagebox.showerror('Could not export report', str(exc))
 
     def _preferences_path(self):
         return os.path.join(os.path.dirname(self.db_path), 'preferences.json')
@@ -314,6 +531,14 @@ class MediaStudio:
         try:
             self.root.configure(bg=palette['bg'])
             walk(self.root)
+            # Keep hover colors synchronized when the user changes accent themes.
+            def refresh_hover(widget):
+                if isinstance(widget, tk.Button) and hasattr(widget, '_base_bg'):
+                    widget._base_bg = widget.cget('bg')
+                    widget._hover_bg = palette['accent_hover'] if widget._base_bg == palette['accent'] else palette['button']
+                for child in widget.winfo_children():
+                    refresh_hover(child)
+            refresh_hover(self.root)
             style=ttk.Style()
             style.theme_use('clam')
             style.configure('Treeview',background=palette['panel'],foreground=palette['text'],fieldbackground=palette['panel'],rowheight=29,borderwidth=0)

@@ -1,16 +1,28 @@
-THIRD-PARTY COMPONENTS
+THIRD-PARTY COMPONENTS AND LICENSE REVIEW
+=========================================
 
-VendettaEditor uses or can bundle the following third-party software:
+VendettaEditor may bundle the following third-party components:
 
-- FFmpeg and FFprobe: downloaded from https://www.gyan.dev/ffmpeg/builds/ at
-  build time. Review https://ffmpeg.org/legal.html and the Gyan build page for
-  the exact build configuration and applicable license obligations.
-- Pillow: https://python-pillow.org/ (Pillow license; see upstream project).
-- OpenCV: https://opencv.org/ (Apache License 2.0 for current OpenCV releases;
-  check the exact installed distribution and bundled components).
-- PyInstaller: https://pyinstaller.org/ (GPL with exception; see upstream).
+- FFmpeg and FFprobe: downloaded by prepare_ffmpeg.ps1 from the BtbN FFmpeg
+  Builds GitHub Releases project:
+  https://github.com/BtbN/FFmpeg-Builds
+  FFmpeg licensing depends on the exact build configuration and enabled
+  components. The current download URL selects a GPL build. Review the exact
+  upstream build configuration, FFmpeg legal page and all redistribution
+  obligations before distributing binaries:
+  https://ffmpeg.org/legal.html
+- Pillow: https://python-pillow.org/ (Pillow license; ship the applicable
+  license text from the exact installed distribution).
+- OpenCV: https://opencv.org/ (license and bundled third-party components
+  depend on the exact installed distribution).
+- rawpy: https://github.com/letmaik/rawpy (review the license and any bundled
+  LibRaw obligations for the exact version).
+- PyInstaller: https://pyinstaller.org/ (GPL with exception; review the
+  applicable bootloader and distribution notices).
 
-This notice is informational and is not a substitute for reviewing the actual
-licenses and notices shipped with each binary/dependency version. Before
-redistributing builds, include the relevant upstream license texts and comply
-with all applicable obligations.
+IMPORTANT
+---------
+This file is an inventory, not a complete legal notice package. Before
+redistribution, generate an exact dependency inventory from the release build,
+include the full license texts and notices required by each component, verify
+FFmpeg's build configuration, and obtain legal review where appropriate.

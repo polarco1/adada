@@ -1,0 +1,37 @@
+VENDETTAEDITOR — PRE-RELEASE CHECKLIST
+======================================
+
+This checklist is intentionally conservative. A successful source test run is
+not the same as a verified Windows customer release.
+
+WINDOWS INSTALL / UNINSTALL
+[ ] Build the app on a clean Windows 10/11 x64 machine.
+[ ] Install using VendettaEditor-Setup-3.2.0.exe.
+[ ] Launch from the Start menu and optional desktop shortcut.
+[ ] Confirm the app works from a path containing spaces.
+[ ] Confirm FFmpeg and FFprobe are found after installation.
+[ ] Uninstall and verify the application folder is removed.
+[ ] Confirm user data in %LOCALAPPDATA%\VendettaEditor is preserved.
+[ ] Reinstall and confirm the existing library index/preferences still work.
+
+MEDIA WORKFLOWS
+[ ] Test small, large and multi-gigabyte files.
+[ ] Test H.264 and H.265 compression on representative customer media.
+[ ] Verify audio, rotation, subtitles, variable frame rate and metadata behavior.
+[ ] Verify failed/interrupted exports do not replace originals.
+[ ] Test low disk space, read-only folders and disconnected drives.
+[ ] Test RAW formats against representative camera files.
+[ ] Test timeline exports and Photo Studio exports.
+[ ] Verify backup restore with real customer-sized sample folders.
+
+RELEASE / LEGAL / OPERATIONS
+[ ] Review and ship exact third-party license texts for bundled binaries.
+[ ] Confirm FFmpeg build configuration and GPL/LGPL obligations for the exact build.
+[ ] Add a real EULA, privacy notice, support contact and refund terms before sales.
+[ ] Sign the installer and executable with a trusted code-signing certificate.
+[ ] Publish checksums and a versioned release archive.
+[ ] Test upgrade behavior from the previous public version.
+[ ] Establish a support and security-update process.
+
+Do not describe the application as commercially release-ready until these
+checks have been completed and recorded.

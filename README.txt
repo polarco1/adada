@@ -1,9 +1,25 @@
-VENDETTAEDITOR 3.0.0 — WINDOWS DESKTOP MEDIA WORKSTATION
+VENDETTAEDITOR 3.2.0 — WINDOWS DESKTOP MEDIA WORKSTATION
 ========================================================
 
 This is the source package for a Windows x64 desktop build. GitHub Actions
 builds a portable application folder containing VendettaEditor.exe and its
-runtime files. This ZIP is not itself a prebuilt Windows executable.
+runtime files. This ZIP is not itself a prebuilt Windows executable. It contains the source project and build workflow.
+
+INTERFACE & CUSTOMER EXPERIENCE
+--------------------------------
+- Redesigned workspace with a persistent left navigation rail and a compact
+  product header. Editing areas are one click away without crowded tab strips.
+- Clear section names and short descriptions for everyday tasks.
+- Consistent Segoe UI typography, larger readable controls, cleaner spacing and
+  a restrained graphite/blue visual system.
+- Buttons include subtle stepped hover color transitions and clear focus states.
+- Theme changes remain available in Settings; selected preferences are saved.
+- The interface is designed to prioritize common tasks instead of exposing
+  every advanced option at once.
+- Settings now includes a System Health check for runtime dependencies,
+  FFmpeg/FFprobe, application-data write access and available disk space.
+- Export a privacy-conscious support ZIP containing runtime diagnostics. It
+  does not include media, thumbnails, library rows, file names or file contents.
 
 CORE WORKSPACES
 ---------------
@@ -83,18 +99,51 @@ BUILD ON GITHUB
 2. Upload the contents of the VendettaEditor folder to a GitHub repository.
 3. Keep .github/workflows/build-windows.yml in the repository.
 4. Push to main or run the workflow manually from Actions.
-5. Download the VendettaEditor-Windows-x64 artifact from the completed run.
-6. Extract the artifact and run VendettaEditor.exe. Keep the whole folder together.
+5. Download either the VendettaEditor-Portable-Windows-x64 artifact or the
+   VendettaEditor-Installer-Windows-x64 artifact from the completed run.
+6. Extract the portable ZIP and run VendettaEditor.exe, keeping the whole
+   folder together; or run the setup EXE for a per-user installation.
+7. Both packages include the README, release notes and third-party notice.
+
+OPTIONAL WINDOWS INSTALLER
+--------------------------
+The project includes VendettaEditor-Setup.iss for Inno Setup 6. Build the
+portable application first, then compile the script from the project root with:
+
+  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" VendettaEditor-Setup.iss
+
+The installer is per-user (no administrator prompt), creates a Start menu
+shortcut and offers an optional desktop shortcut. It does not delete the
+VendettaEditor user-data folder during uninstall. The installer script is
+provided for packaging; it has not been validated on a clean Windows machine.
 
 The workflow uses Windows 2022 and 64-bit Python 3.11. It downloads FFmpeg and
-FFprobe, installs requirements, runs syntax/unit tests, then packages the app
-with PyInstaller. The Windows executable is built by GitHub Actions; it is not
-compiled or natively tested on non-Windows systems.
+FFprobe from GitHub Releases with retries, installs requirements, runs syntax
+and unit tests, packages the app with PyInstaller, verifies the runtime tools,
+creates a portable ZIP, installs Inno Setup and compiles a per-user installer.
+It uploads separate portable and installer artifacts. The workflow uses
+Node.js 24-compatible GitHub Actions versions. The Windows executable is built
+by GitHub Actions; it is not compiled or natively tested on non-Windows systems.
 
 REQUIREMENTS
 ------------
 Python 3.11 x64 for source development; Pillow, OpenCV, rawpy; FFmpeg and FFprobe.
 The GitHub workflow downloads FFmpeg/FFprobe automatically.
+
+SUPPORT & DIAGNOSTICS
+--------------------
+Open Settings → System health & support → Run system check to inspect the
+local runtime. Use Export support report to create a ZIP for troubleshooting.
+Review the report before sharing it. It contains application/runtime details,
+not your media library contents or media files.
+
+RELEASE STATUS
+--------------
+Version 3.2.0 adds diagnostic and packaging preparation. It is not a statement
+that the product has passed commercial release QA. See RELEASE_CHECKLIST.txt
+for the remaining Windows, media, legal and operational checks. Exact third-
+party license texts and FFmpeg redistribution obligations must be reviewed
+before public distribution.
 
 SAFETY ADVICE
 -------------

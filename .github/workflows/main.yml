@@ -1,0 +1,83 @@
+
+name: Build VendettaEditor for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "**.py"
+      - "requirements.txt"
+      - "build_exe.bat"
+      - "prepare_ffmpeg.ps1"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 EXE
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Prepare FFmpeg
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\prepare_ffmpeg.ps1
+
+      - name: Build VendettaEditor
+        shell: pwsh
+        run: |
+          python -m PyInstaller `
+            --noconfirm `
+            --clean `
+            --windowed `
+            --onedir `
+            --name VendettaEditor `
+            --icon app.ico `
+            --collect-all cv2 `
+            --collect-all rawpy `
+            --add-binary "ffmpeg.exe;." `
+            --add-binary "ffprobe.exe;." `
+            mediastudio_pro.py
+
+      - name: Verify build
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/VendettaEditor/VendettaEditor.exe")) {
+            throw "VendettaEditor.exe was not created."
+          }
+
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path "dist/VendettaEditor" `
+            -DestinationPath "VendettaEditor-Windows-x64.zip" `
+            -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: VendettaEditor-Windows-x64
+          path: VendettaEditor-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
